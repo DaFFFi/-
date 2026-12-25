@@ -203,69 +203,58 @@ function saveShop() {
   localStorage.setItem("shop_open", shopModal.classList.contains("open") ? "1" : "0");
 }
 
-/* ================== UNDO (главное окно) ================== */
-let undoState = null;
+/* ================== UNDO (общая история) ================== */
+const MAX_HISTORY = 50;
+const history = [];          // стек снимков состояния
 let undoTimer = null;
 const undoBtn = document.getElementById("undoBtn");
+const shopUndoBtn = document.getElementById("shopUndoBtn");
 
-function pushUndo() {
-  undoState = {
+function snapshot() {
+  return {
     dishes: JSON.parse(JSON.stringify(dishes)),
     extras: JSON.parse(JSON.stringify(extras)),
     shopPurchased: new Set(shopPurchased),
   };
-  undoBtn.classList.add("show");
+}
+
+function refreshUndoButtons() {
+  const has = history.length > 0;
+  undoBtn.classList.toggle("show", has);
+  shopUndoBtn.classList.toggle("show", has);
+}
+
+function pushUndo() {
+  history.push(snapshot());
+  if (history.length > MAX_HISTORY) history.shift();
+  refreshUndoButtons();
   clearTimeout(undoTimer);
   undoTimer = setTimeout(() => {
+    // просто скрываем кнопки, но историю НЕ очищаем —
+    // при следующем действии она продолжит расти
     undoBtn.classList.remove("show");
-    undoState = null;
+    shopUndoBtn.classList.remove("show");
   }, 8000);
 }
 
 function doUndo() {
-  if (!undoState) return;
-  dishes = undoState.dishes;
-  extras = undoState.extras;
-  shopPurchased = undoState.shopPurchased;
-  undoState = null;
-  undoBtn.classList.remove("show");
-  clearTimeout(undoTimer);
+  if (!history.length) return;
+  const prev = history.pop();
+  dishes = prev.dishes;
+  extras = prev.extras;
+  shopPurchased = prev.shopPurchased;
   save(); saveShop(); render();
   if (shopModal.classList.contains("open")) openShop(true);
-}
-undoBtn.addEventListener("click", doUndo);
-
-/* ================== UNDO (окно списка покупок) ================== */
-let shopUndoState = null;
-let shopUndoTimer = null;
-const shopUndoBtn = document.getElementById("shopUndoBtn");
-
-function pushShopUndo() {
-  shopUndoState = {
-    dishes: JSON.parse(JSON.stringify(dishes)),
-    extras: JSON.parse(JSON.stringify(extras)),
-    shopPurchased: new Set(shopPurchased),
-  };
-  shopUndoBtn.classList.add("show");
-  clearTimeout(shopUndoTimer);
-  shopUndoTimer = setTimeout(() => {
+  refreshUndoButtons();
+  clearTimeout(undoTimer);
+  undoTimer = setTimeout(() => {
+    undoBtn.classList.remove("show");
     shopUndoBtn.classList.remove("show");
-    shopUndoState = null;
   }, 8000);
 }
 
-function doShopUndo() {
-  if (!shopUndoState) return;
-  dishes = shopUndoState.dishes;
-  extras = shopUndoState.extras;
-  shopPurchased = shopUndoState.shopPurchased;
-  shopUndoState = null;
-  shopUndoBtn.classList.remove("show");
-  clearTimeout(shopUndoTimer);
-  save(); saveShop(); render();
-  if (shopModal.classList.contains("open")) openShop(true);
-}
-shopUndoBtn.addEventListener("click", doShopUndo);
+undoBtn.addEventListener("click", doUndo);
+shopUndoBtn.addEventListener("click", doUndo);
 
 /* ================== РЕНДЕР ================== */
 let lastMovedId = null;
@@ -481,7 +470,7 @@ function openShop(keepOpen) {
     li.innerHTML = `<input type="checkbox"><span class="label">${escapeHtml(it.name)}</span><span class="qty">${formatNum(it.qty)} ${it.unit}</span>`;
     const cb = li.querySelector("input");
     const toggle = checked => {
-      pushShopUndo();
+      pushUndo();
       li.classList.toggle("checked", checked);
       cb.checked = checked;
       it.refs.forEach(ref => {
@@ -503,7 +492,7 @@ function openShop(keepOpen) {
 document.getElementById("shopClose").addEventListener("click", () => { shopModal.classList.remove("open"); saveShop(); });
 document.getElementById("shopDone").addEventListener("click", () => { shopModal.classList.remove("open"); saveShop(); });
 document.getElementById("shopReset").addEventListener("click", () => {
-  pushShopUndo();
+  pushUndo();
   document.querySelectorAll(".shop-item").forEach(li => {
     const cb = li.querySelector("input"); if (!cb) return;
     li.classList.remove("checked"); cb.checked = false;
